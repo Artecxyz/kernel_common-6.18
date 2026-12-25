@@ -6,6 +6,7 @@
 #include <linux/device.h>
 #include <linux/device/class.h>
 #include <linux/err.h>
+#include <linux/export.h>
 #include <linux/kdev_t.h>
 #include <linux/spinlock.h>
 
@@ -271,3 +272,4 @@ void android_set_unconfigured(struct android_uevent_opts *opts)
 {
 	__android_set_configured(opts, false);
 }
+EXPORT_SYMBOL_GPL(android_set_unconfigured);

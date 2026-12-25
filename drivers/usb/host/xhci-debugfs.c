@@ -7,6 +7,7 @@
  * Author: Lu Baolu <baolu.lu@linux.intel.com>
  */
 
+#include <linux/export.h>
 #include <linux/slab.h>
 #include <linux/uaccess.h>
 
@@ -448,6 +449,7 @@ void xhci_debugfs_create_endpoint(struct xhci_hcd *xhci,
 						   spriv->root);
 	spriv->eps[ep_index] = epriv;
 }
+EXPORT_SYMBOL_GPL(xhci_debugfs_create_endpoint);
 
 void xhci_debugfs_remove_endpoint(struct xhci_hcd *xhci,
 				  struct xhci_virt_device *dev,
@@ -464,6 +466,7 @@ void xhci_debugfs_remove_endpoint(struct xhci_hcd *xhci,
 	spriv->eps[ep_index] = NULL;
 	kfree(epriv);
 }
+EXPORT_SYMBOL_GPL(xhci_debugfs_remove_endpoint);
 
 static int xhci_stream_id_show(struct seq_file *s, void *unused)
 {
@@ -569,6 +572,7 @@ void xhci_debugfs_create_stream_files(struct xhci_hcd *xhci,
 			    epriv->root, epriv,
 			    &xhci_stream_context_array_fops);
 }
+EXPORT_SYMBOL_GPL(xhci_debugfs_create_stream_files);
 
 void xhci_debugfs_create_slot(struct xhci_hcd *xhci, int slot_id)
 {
@@ -589,6 +593,7 @@ void xhci_debugfs_create_slot(struct xhci_hcd *xhci, int slot_id)
 
 	xhci_debugfs_create_context_files(xhci, priv->root, slot_id);
 }
+EXPORT_SYMBOL_GPL(xhci_debugfs_create_slot);
 
 void xhci_debugfs_remove_slot(struct xhci_hcd *xhci, int slot_id)
 {
@@ -609,6 +614,7 @@ void xhci_debugfs_remove_slot(struct xhci_hcd *xhci, int slot_id)
 	kfree(priv);
 	dev->debugfs_private = NULL;
 }
+EXPORT_SYMBOL_GPL(xhci_debugfs_remove_slot);
 
 static void xhci_debugfs_create_ports(struct xhci_hcd *xhci,
 				      struct dentry *parent)
@@ -790,6 +796,7 @@ void xhci_debugfs_init(struct xhci_hcd *xhci)
 
 	xhci_debugfs_create_bandwidth(xhci, xhci->debugfs_root);
 }
+EXPORT_SYMBOL_GPL(xhci_debugfs_init);
 
 void xhci_debugfs_exit(struct xhci_hcd *xhci)
 {
@@ -802,6 +809,7 @@ void xhci_debugfs_exit(struct xhci_hcd *xhci)
 	list_for_each_entry_safe(rgs, tmp, &xhci->regset_list, list)
 		xhci_debugfs_free_regset(rgs);
 }
+EXPORT_SYMBOL_GPL(xhci_debugfs_exit);
 
 void __init xhci_debugfs_create_root(void)
 {
