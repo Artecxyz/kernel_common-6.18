@@ -11,12 +11,13 @@
 
 /*
  * When the first attempt at device initialization fails, we may need to
- * wait a little bit and retry. This timeout, by default 3 seconds, gives
+ * wait a little bit and retry. This timeout, by default 5 seconds, gives
  * device time to start up. Required on BCM2708 and a few other chipsets.
  */
-#define MTD_DEFAULT_TIMEOUT	3
+#define MTD_DEFAULT_TIMEOUT	5
 
 #include <linux/module.h>
+#include <linux/vseq.h>
 #include <linux/delay.h>
 #include <linux/fs.h>
 #include <linux/blkdev.h>
@@ -25,6 +26,7 @@
 #include <linux/pagemap.h>
 #include <linux/list.h>
 #include <linux/init.h>
+#include <linux/kthread.h>
 #include <linux/mtd/mtd.h>
 #include <linux/mutex.h>
 #include <linux/mount.h>
@@ -45,6 +47,32 @@ struct block2mtd_dev {
 
 /* Static info about the MTD, used in cleanup_module */
 static LIST_HEAD(blkmtd_device_list);
+
+/*
+ * Recovery boots may reach us before the backing block device has been
+ * probed. The first failure is remembered and retried from a kthread once
+ * the device is expected to exist.
+ */
+struct block2mtd_init_info {
+	char *devname;
+	int erase_size;
+	int timeout;
+};
+
+static bool block2mtd_first_init = true;
+static struct block2mtd_init_info *block2mtd_last_init;
+static struct task_struct *block2mtd_retry_thread;
+static char *block2mtd_device_name;
+
+/*
+ * rodin 6.18（2026-11-03，block2mtd 异步重试）：normal boot 的等待已
+ * 完全交给 retry 线程，线程每次只做单发尝试，由本循环按 2s 节拍承担
+ * 原同步段（recovery 2s×timeout + early 1s×timeout ≈ 15s/次，2 次≈34s）
+ * 等价窗口；20×2s 保持有界且不短于原预算。
+ */
+#define BLOCK2MTD_RETRY_COUNT	20
+#define BLOCK2MTD_RETRY_DELAY_MS	2000
+#define BLOCK2MTD_NAME_LEN	32
 
 
 static struct page *page_read(struct address_space *mapping, pgoff_t index)
@@ -258,8 +286,10 @@ static struct file __ref *mdtblock_early_get_bdev(const char *devname,
 	return bdev_file;
 }
 
+static int block2mtd_retry_fn(void *data);
+
 static struct block2mtd_dev *add_device(char *devname, int erase_size,
-		char *label, int timeout)
+		int timeout, bool retry, bool async)
 {
 	const blk_mode_t mode = BLK_OPEN_READ | BLK_OPEN_WRITE;
 	struct file *bdev_file;
@@ -267,6 +297,7 @@ static struct block2mtd_dev *add_device(char *devname, int erase_size,
 	struct block2mtd_dev *dev;
 	loff_t size;
 	char *name;
+	int i;
 
 	if (!devname)
 		return NULL;
@@ -277,9 +308,38 @@ static struct block2mtd_dev *add_device(char *devname, int erase_size,
 
 	/* Get a handle on the device */
 	bdev_file = bdev_file_open_by_path(devname, mode, dev, NULL);
+
+	/*
+	 * On a recovery boot the backing device may show up later than us,
+	 * so keep polling before falling back to the early lookup below.
+	 */
+	if (retry) {
+		pr_err("block2mtd: %s not ready, boot mode is recovery\n",
+		       devname);
+		for (i = 0; IS_ERR(bdev_file) && i <= timeout; i++) {
+			if (i)
+				msleep(BLOCK2MTD_RETRY_DELAY_MS);
+			wait_for_device_probe();
+			pr_err("block2mtd: retry %d, devname is %s\n", i, devname);
+			bdev_file = bdev_file_open_by_path(devname, mode, dev, NULL);
+		}
+	}
+
+	if (IS_ERR(bdev_file) && !retry && !async &&
+	    system_state < SYSTEM_RUNNING) {
+		/*
+		 * Boot path: the early lookup loop only sleeps (msleep x
+		 * timeout) while waiting for the backing device, and every
+		 * second there delays /init.  Hand the waiting to the
+		 * retry thread instead of blocking do_basic_setup.
+		 */
+		pr_err("block2mtd: %s not ready at boot, deferring to retry thread\n",
+		       devname);
+		goto err_free_block2mtd;
+	}
 	if (IS_ERR(bdev_file))
-		bdev_file = mdtblock_early_get_bdev(devname, mode, timeout,
-						      dev);
+		bdev_file = mdtblock_early_get_bdev(devname, mode,
+						      async ? 0 : timeout, dev);
 	if (IS_ERR(bdev_file)) {
 		pr_err("error: cannot open device %s\n", devname);
 		goto err_free_block2mtd;
@@ -302,10 +362,7 @@ static struct block2mtd_dev *add_device(char *devname, int erase_size,
 
 	/* Setup the MTD structure */
 	/* make the name contain the block device in */
-	if (!label)
-		name = kasprintf(GFP_KERNEL, "block2mtd: %s", devname);
-	else
-		name = kstrdup(label, GFP_KERNEL);
+	name = kasprintf(GFP_KERNEL, "block2mtd: %s", devname);
 	if (!name)
 		goto err_destroy_mutex;
 
@@ -332,7 +389,7 @@ static struct block2mtd_dev *add_device(char *devname, int erase_size,
 	list_add(&dev->list, &blkmtd_device_list);
 	pr_info("mtd%d: [%s] erase_size = %dKiB [%d]\n",
 		dev->mtd.index,
-		label ? label : dev->mtd.name + strlen("block2mtd: "),
+		dev->mtd.name + strlen("block2mtd: "),
 		dev->mtd.erasesize >> 10, dev->mtd.erasesize);
 	return dev;
 
@@ -340,7 +397,70 @@ err_destroy_mutex:
 	mutex_destroy(&dev->write_mutex);
 err_free_block2mtd:
 	block2mtd_free_device(dev);
+
+	/*
+	 * Only the first probe can schedule the late retry: the thread runs
+	 * once and owns the remembered device name afterwards.
+	 */
+	if (block2mtd_first_init && block2mtd_device_name && !retry && !async) {
+		block2mtd_first_init = false;
+		block2mtd_last_init = kzalloc(sizeof(*block2mtd_last_init),
+					      GFP_KERNEL);
+		if (block2mtd_last_init) {
+			block2mtd_last_init->devname = block2mtd_device_name;
+			block2mtd_last_init->erase_size = erase_size;
+			block2mtd_last_init->timeout = timeout;
+			pr_err("block2mtd: scheduling retry for %s, erase_size %d, timeout %d\n",
+			       block2mtd_device_name, erase_size, timeout);
+			block2mtd_retry_thread =
+				kthread_run(block2mtd_retry_fn, NULL,
+					    "block2mtd_retry");
+			if (IS_ERR(block2mtd_retry_thread)) {
+				pr_err("block2mtd: cannot start retry thread\n");
+				block2mtd_retry_thread = NULL;
+				kfree(block2mtd_last_init);
+				block2mtd_last_init = NULL;
+			}
+		}
+	}
+
 	return NULL;
+}
+
+static void block2mtd_free_retry_state(void)
+{
+	kfree(block2mtd_last_init);
+	block2mtd_last_init = NULL;
+	kfree(block2mtd_device_name);
+	block2mtd_device_name = NULL;
+}
+
+/*
+ * rodin 6.18（2026-11-03，block2mtd 异步重试）：async 线程不再以
+ * retry=true 调用 add_device（那会落进 recovery 的 2s×timeout 同步段，
+ * 失败后再进 early 的 1s×timeout 空转，单轮白等 ~15s）；这里传
+ * (retry=false, async=true) 只做单发尝试，节拍与预算由本循环负责。
+ * recovery boot 的同步等待（setup 路径 retry=true）原样保留。
+ */
+static int block2mtd_retry_fn(void *data)
+{
+	struct block2mtd_init_info *info = block2mtd_last_init;
+	int retry_count = BLOCK2MTD_RETRY_COUNT;
+
+	while (info && retry_count > 0) {
+		if (add_device(info->devname, info->erase_size, info->timeout,
+			       false, true)) {
+			pr_info("block2mtd: retry succeeded for %s\n",
+				info->devname);
+			break;
+		}
+		pr_err("block2mtd: retry failed, %d left\n", retry_count - 1);
+		msleep(BLOCK2MTD_RETRY_DELAY_MS);
+		retry_count--;
+	}
+
+	block2mtd_free_retry_state();
+	return 0;
 }
 
 
@@ -410,7 +530,7 @@ static int block2mtd_setup2(const char *val)
 	char *str = buf;
 	char *token[BLOCK2MTD_PARAM_MAX_COUNT];
 	char *name;
-	char *label = NULL;
+	size_t label = 0;
 	size_t erase_size = PAGE_SIZE;
 	unsigned long timeout = MTD_DEFAULT_TIMEOUT;
 	int i, ret;
@@ -451,13 +571,28 @@ static int block2mtd_setup2(const char *val)
 		}
 	}
 
-	if (token[2]) {
-		label = token[2];
-		pr_info("Using custom MTD label '%s' for dev %s\n", label, name);
+	/*
+	 * The third argument used to be a custom MTD label; it now carries
+	 * the boot mode (1 == recovery), which decides whether a failed probe
+	 * is worth retrying once the block device is expected to exist.
+	 */
+	if (token[2] && strlen(token[2])) {
+		ret = parse_num(&label, token[2]);
+		if (ret) {
+			pr_err("illegal boot mode\n");
+			return 0;
+		}
+		pr_err("block2mtd: boot mode is %zu\n", label);
 	}
 
-	add_device(name, erase_size, label, timeout);
+	kfree(block2mtd_device_name);
+	block2mtd_device_name = kstrdup(name, GFP_KERNEL);
+	if (!block2mtd_device_name) {
+		pr_err("block2mtd: cannot remember device name\n");
+		return 0;
+	}
 
+	add_device(name, erase_size, timeout, label == 1, false);
 	return 0;
 }
 
@@ -510,6 +645,12 @@ static void block2mtd_exit(void)
 {
 	struct list_head *pos, *next;
 
+	if (block2mtd_retry_thread) {
+		kthread_stop(block2mtd_retry_thread);
+		block2mtd_retry_thread = NULL;
+	}
+	block2mtd_free_retry_state();
+
 	/* Remove the MTD devices */
 	list_for_each_safe(pos, next, &blkmtd_device_list) {
 		struct block2mtd_dev *dev = list_entry(pos, typeof(*dev), list);
@@ -524,7 +665,7 @@ static void block2mtd_exit(void)
 	}
 }
 
-late_initcall(block2mtd_init);
+vseq_late_initcall(block2mtd_init);
 module_exit(block2mtd_exit);
 
 MODULE_LICENSE("GPL");
