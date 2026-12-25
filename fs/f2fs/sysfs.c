@@ -607,6 +607,15 @@ out:
 		return count;
 	}
 
+#ifdef CONFIG_F2FS_VIP_FILE
+	if (!strcmp(a->attr.name, "vip_file_enable")) {
+		if (t > 1)
+			return -EINVAL;
+		*ui = t;
+		return count;
+	}
+#endif
+
 	if (!strcmp(a->attr.name, "discard_io_aware_gran")) {
 		if (t > MAX_PLIST_NUM)
 			return -EINVAL;
@@ -1272,6 +1281,9 @@ NM_INFO_RW_ATTR(max_roll_forward_node_blocks, max_rf_node_blocks);
 NM_INFO_GENERAL_RW_ATTR(ram_thresh);
 NM_INFO_RW_ATTR(ra_nid_pages, ra_nid_blocks);
 NM_INFO_GENERAL_RW_ATTR(dirty_nats_ratio);
+#ifdef CONFIG_F2FS_VIP_FILE
+NM_INFO_RW_ATTR(vip_file_enable, vip_enabled);
+#endif
 
 /* F2FS_SBI ATTR */
 F2FS_RW_ATTR(F2FS_SBI, f2fs_super_block, extension_list, extension_list);
@@ -1428,6 +1440,150 @@ F2FS_FEATURE_RO_ATTR(packed_ssa);
 F2FS_FEATURE_RO_ATTR(metadata_cache);
 F2FS_FEATURE_RO_ATTR(resizable_tail);
 
+#ifdef CONFIG_XIAOMI_ENHANCED_IOSTAT
+static ssize_t en_iostat_enable_show(struct f2fs_attr *a,
+		struct f2fs_sb_info *sbi, char *buf)
+{
+	void *obj = f2fs_get_iostat(sbi);
+
+	if (!obj)
+		return -EINVAL;
+	return sysfs_emit(buf, "%d\n", mi_iostat_get_enable(obj) ? 1 : 0);
+}
+
+static ssize_t en_iostat_enable_store(struct f2fs_attr *a,
+		struct f2fs_sb_info *sbi, const char *buf, size_t len)
+{
+	void *obj = f2fs_get_iostat(sbi);
+	unsigned long long v;
+	int ret;
+
+	ret = kstrtoull(skip_spaces(buf), 0, &v);
+	if (ret)
+		return ret;
+	if (!obj || v > 1)
+		return -EINVAL;
+
+	mi_iostat_set_enable(obj, v != 0);
+	if (v == 0)
+		iostat_latency_stats_reset(sbi);
+	return len;
+}
+
+static ssize_t iostat_window_period_s_show(struct f2fs_attr *a,
+		struct f2fs_sb_info *sbi, char *buf)
+{
+	void *obj = f2fs_get_iostat(sbi);
+
+	if (!obj)
+		return -EINVAL;
+	return sysfs_emit(buf, "%llu\n",
+			mi_iostat_get_period_ns(obj) / 1000000000ULL);
+}
+
+static ssize_t iostat_window_period_s_store(struct f2fs_attr *a,
+		struct f2fs_sb_info *sbi, const char *buf, size_t len)
+{
+	void *obj = f2fs_get_iostat(sbi);
+	unsigned long long v;
+	int ret;
+
+	ret = kstrtoull(skip_spaces(buf), 0, &v);
+	if (ret)
+		return ret;
+	if (!obj)
+		return -EINVAL;
+	mi_iostat_set_period_ns(obj, v * 1000000000ULL);
+	return len;
+}
+
+static ssize_t iostat_latency_threshold_ms_show(struct f2fs_attr *a,
+		struct f2fs_sb_info *sbi, char *buf)
+{
+	void *obj = f2fs_get_iostat(sbi);
+	u64 thresholds[5];
+	unsigned int i;
+
+	if (!obj)
+		return -EINVAL;
+	mi_iostat_get_thresholds_ns(obj, thresholds);
+	for (i = 0; i < 5; i++)
+		thresholds[i] /= 1000000ULL;
+	return sysfs_emit(buf, "%llu,%llu,%llu,%llu,%llu\n",
+			thresholds[0], thresholds[1], thresholds[2],
+			thresholds[3], thresholds[4]);
+}
+
+static ssize_t iostat_latency_threshold_ms_store(struct f2fs_attr *a,
+		struct f2fs_sb_info *sbi, const char *buf, size_t len)
+{
+	void *obj = f2fs_get_iostat(sbi);
+	unsigned long long v[5];
+	u64 ns[5];
+	char *p, *token;
+	unsigned int i;
+
+	if (!obj)
+		return -EINVAL;
+	p = strim((char *)buf);
+	for (i = 0; i < 5; i++) {
+		token = strsep(&p, ",");
+		if (!token)
+			return -EINVAL;
+		if (kstrtoull(token, 10, &v[i]))
+			return -EINVAL;
+	}
+	if (p)	/* exactly five comma separated values */
+		return -EINVAL;
+	for (i = 0; i < 5; i++)
+		ns[i] = v[i] * 1000000ULL;
+	mi_iostat_set_thresholds_ns(obj, ns);
+	return len;
+}
+
+static ssize_t f2fs_iostat_daily_latency_show(struct f2fs_attr *a,
+		struct f2fs_sb_info *sbi, char *buf)
+{
+	return iostat_daily_latency_show(sbi, buf);
+}
+
+static ssize_t f2fs_iostat_daily_latency_store(struct f2fs_attr *a,
+		struct f2fs_sb_info *sbi, const char *buf, size_t len)
+{
+	return iostat_daily_stats_reset(sbi, buf, len);
+}
+
+static ssize_t f2fs_iostat_window_latency_show(struct f2fs_attr *a,
+		struct f2fs_sb_info *sbi, char *buf)
+{
+	return iostat_window_latency_show(sbi, buf);
+}
+
+static ssize_t f2fs_iostat_window_latency_store(struct f2fs_attr *a,
+		struct f2fs_sb_info *sbi, const char *buf, size_t len)
+{
+	return iostat_daily_stats_reset(sbi, buf, len);
+}
+
+#define F2FS_XIAOMI_IOSTAT_ATTR(_name, _mode, _show, _store)	\
+static struct f2fs_attr f2fs_attr_##_name = {			\
+	.attr = {.name = __stringify(_name), .mode = _mode },	\
+	.show	= _show,						\
+	.store	= _store,						\
+}
+
+F2FS_XIAOMI_IOSTAT_ATTR(en_iostat_enable, 0644,
+		en_iostat_enable_show, en_iostat_enable_store);
+F2FS_XIAOMI_IOSTAT_ATTR(iostat_window_period_s, 0644,
+		iostat_window_period_s_show, iostat_window_period_s_store);
+F2FS_XIAOMI_IOSTAT_ATTR(iostat_latency_threshold_ms, 0644,
+		iostat_latency_threshold_ms_show, iostat_latency_threshold_ms_store);
+F2FS_XIAOMI_IOSTAT_ATTR(iostat_daily_latency, 0644,
+		f2fs_iostat_daily_latency_show, f2fs_iostat_daily_latency_store);
+F2FS_XIAOMI_IOSTAT_ATTR(iostat_window_latency, 0644,
+		f2fs_iostat_window_latency_show, f2fs_iostat_window_latency_store);
+#endif
+
 #define ATTR_LIST(name) (&f2fs_attr_##name.attr)
 static struct attribute *f2fs_attrs[] = {
 	ATTR_LIST(gc_urgent_sleep_time),
@@ -1469,6 +1625,9 @@ static struct attribute *f2fs_attrs[] = {
 	ATTR_LIST(ram_thresh),
 	ATTR_LIST(ra_nid_pages),
 	ATTR_LIST(dirty_nats_ratio),
+#ifdef CONFIG_F2FS_VIP_FILE
+	ATTR_LIST(vip_file_enable),
+#endif
 	ATTR_LIST(max_roll_forward_node_blocks),
 	ATTR_LIST(cp_interval),
 	ATTR_LIST(idle_interval),
@@ -1479,6 +1638,13 @@ static struct attribute *f2fs_attrs[] = {
 #ifdef CONFIG_F2FS_IOSTAT
 	ATTR_LIST(iostat_enable),
 	ATTR_LIST(iostat_period_ms),
+#endif
+#ifdef CONFIG_XIAOMI_ENHANCED_IOSTAT
+	ATTR_LIST(en_iostat_enable),
+	ATTR_LIST(iostat_window_period_s),
+	ATTR_LIST(iostat_latency_threshold_ms),
+	ATTR_LIST(iostat_daily_latency),
+	ATTR_LIST(iostat_window_latency),
 #endif
 	ATTR_LIST(readdir_ra),
 	ATTR_LIST(max_io_bytes),
