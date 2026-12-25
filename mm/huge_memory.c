@@ -87,6 +87,30 @@ unsigned long huge_anon_orders_madvise __read_mostly;
 unsigned long huge_anon_orders_inherit __read_mostly;
 static bool anon_orders_configured __initdata;
 
+/*
+ * Set when thp_anon= configured the anon mTHP policy at boot: runtime writes
+ * to the per-size enabled nodes are then accepted but ignored, so that the
+ * boot-time policy cannot be flipped back from userspace.
+ */
+/*
+ * The lock exists to defeat runtime policy rewrites by the vendor framework:
+ * HyperOS cloud control (MthpControlPolicy) writes the per-size anon enabled
+ * nodes behind the userspace back, silently undoing the boot-time thp_anon=
+ * policy. Deliberately no cmdline escape hatch: nothing rebalances this knob
+ * at runtime, and keeping it shut is the whole point.
+ */
+static bool thp_sysfs_locked;
+
+bool thp_policy_locked(void)
+{
+	return thp_sysfs_locked;
+}
+
+void thp_policy_lock(void)
+{
+	thp_sysfs_locked = true;
+}
+
 static inline bool file_thp_enabled(const struct vm_area_struct *vma)
 {
 	struct inode *inode;
@@ -383,6 +407,11 @@ static ssize_t enabled_store(struct kobject *kobj,
 {
 	ssize_t ret = count;
 
+	if (thp_policy_locked()) {
+		pr_info_ratelimited("THP sysfs policy locked by boot param, ignoring write\n");
+		return count;
+	}
+
 	if (sysfs_streq(buf, "always")) {
 		clear_bit(TRANSPARENT_HUGEPAGE_REQ_MADV_FLAG, &transparent_hugepage_flags);
 		set_bit(TRANSPARENT_HUGEPAGE_FLAG, &transparent_hugepage_flags);
@@ -462,6 +491,11 @@ static ssize_t defrag_store(struct kobject *kobj,
 			    struct kobj_attribute *attr,
 			    const char *buf, size_t count)
 {
+	if (thp_policy_locked()) {
+		pr_info_ratelimited("THP sysfs policy locked by boot param, ignoring write\n");
+		return count;
+	}
+
 	if (sysfs_streq(buf, "always")) {
 		clear_bit(TRANSPARENT_HUGEPAGE_DEFRAG_KSWAPD_FLAG, &transparent_hugepage_flags);
 		clear_bit(TRANSPARENT_HUGEPAGE_DEFRAG_KSWAPD_OR_MADV_FLAG, &transparent_hugepage_flags);
@@ -503,6 +537,11 @@ static ssize_t use_zero_page_show(struct kobject *kobj,
 static ssize_t use_zero_page_store(struct kobject *kobj,
 		struct kobj_attribute *attr, const char *buf, size_t count)
 {
+	if (thp_policy_locked()) {
+		pr_info_ratelimited("THP sysfs policy locked by boot param, ignoring write\n");
+		return count;
+	}
+
 	return single_hugepage_flag_store(kobj, attr, buf, count,
 				 TRANSPARENT_HUGEPAGE_USE_ZERO_PAGE_FLAG);
 }
@@ -526,8 +565,14 @@ static ssize_t split_underused_thp_store(struct kobject *kobj,
 			     struct kobj_attribute *attr,
 			     const char *buf, size_t count)
 {
-	int err = kstrtobool(buf, &split_underused_thp);
+	int err;
 
+	if (thp_policy_locked()) {
+		pr_info_ratelimited("THP sysfs policy locked by boot param, ignoring write\n");
+		return count;
+	}
+
+	err = kstrtobool(buf, &split_underused_thp);
 	if (err < 0)
 		return err;
 
@@ -582,6 +627,15 @@ static ssize_t anon_enabled_store(struct kobject *kobj,
 {
 	int order = to_thpsize(kobj)->order;
 	ssize_t ret = count;
+
+	/*
+	 * Boot params (thp_anon=/thp_shmem=) define the final policy: pretend
+	 * to accept writes so userspace does not error out, but change nothing.
+	 */
+	if (thp_policy_locked()) {
+		pr_info_ratelimited("THP sysfs policy locked by boot param, ignoring write\n");
+		return count;
+	}
 
 	if (sysfs_streq(buf, "always")) {
 		spin_lock(&huge_anon_orders_lock);
@@ -1127,6 +1181,7 @@ static int __init setup_thp_anon(char *str)
 	huge_anon_orders_madvise = madvise;
 	huge_anon_orders_inherit = inherit;
 	anon_orders_configured = true;
+	thp_sysfs_locked = true;
 	return 1;
 
 err:
