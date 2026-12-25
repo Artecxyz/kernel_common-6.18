@@ -23,6 +23,49 @@
 #include <asm/byteorder.h>
 #include <asm/qspinlock.h>
 #include <trace/events/lock.h>
+#include <linux/init.h>
+#include <linux/jiffies.h>
+#include <linux/jump_label.h>
+#include <linux/debugfs.h>
+
+/*
+ * rodin 2026-10-30: 慢路径实时取证双流（冻结线楔死取证人）。楔死形态 =
+ * 持锁核无声消失、其余核在本慢路径饿死，死亡签名 = 楔死瞬间多核涌入同
+ * 一把锁的连发行。frzq = 慢路径入口行（cpu/lock/val/ra0/ra1，%pS 就地
+ * 符号化）；frzqa = 等待 ≥1 jiffy 才拿到的锁（持有者归因流："A 拿了
+ * L1 → A 末条在等 L2" 可手工重建楔死环；即时交接常态不打）。门控 =
+ * static key，默认关：关态每个观测点只余一条 NOP，零内存访问、零参数
+ * 求值；武装口 /sys/kernel/debug/frzq/enable。
+ */
+static DEFINE_STATIC_KEY_FALSE(frzq_key);
+
+static int frzq_enable_get(void *data, u64 *val)
+{
+	*val = static_key_enabled(&frzq_key);
+	return 0;
+}
+
+static int frzq_enable_set(void *data, u64 val)
+{
+	if (val)
+		static_branch_enable(&frzq_key);
+	else
+		static_branch_disable(&frzq_key);
+	return 0;
+}
+
+DEFINE_DEBUGFS_ATTRIBUTE(frzq_enable_fops, frzq_enable_get, frzq_enable_set,
+			 "%llu\n");
+
+static int __init frzq_debugfs_init(void)
+{
+	struct dentry *dir;
+
+	dir = debugfs_create_dir("frzq", NULL);
+	debugfs_create_file("enable", 0644, dir, NULL, &frzq_enable_fops);
+	return 0;
+}
+fs_initcall(frzq_debugfs_init);
 
 /*
  * Include queued spinlock definitions and statistics code
@@ -127,13 +170,42 @@ static __always_inline u32  __pv_wait_head_or_lock(struct qspinlock *lock,
  * contended             :    (*,x,y) +--> (*,0,0) ---> (*,0,1) -'  :
  *   queue               :         ^--'                             :
  */
+static void __queued_spin_lock_slowpath(struct qspinlock *lock, u32 val);
+
 void __lockfunc queued_spin_lock_slowpath(struct qspinlock *lock, u32 val)
+{
+	u64 t0 = 0;
+
+	if (static_branch_unlikely(&frzq_key))
+		t0 = get_jiffies_64();
+
+	__queued_spin_lock_slowpath(lock, val);
+
+	/* 长等待获取行——持有者归因流。等 ≥1 jiffy 才拿到的锁打一行：死亡
+	 * 环里 "A 拿了 L1 → A 末条在等 L2" 的链可手工重建楔死环。即时交接
+	 * （常态）不打，零洪水增量；t0=0 = 入口时门未开（中途武装不补打）。 */
+	if (t0 && get_jiffies_64() - t0)
+		pr_info("frzqa: cpu=%u lock=0x%px waited=%llums ra0=%pS\n",
+			raw_smp_processor_id(), lock,
+			jiffies64_to_msecs(get_jiffies_64() - t0),
+			(void *)_RET_IP_);
+}
+
+static void __queued_spin_lock_slowpath(struct qspinlock *lock, u32 val)
 {
 	struct mcs_spinlock *prev, *next, *node;
 	u32 old, tail;
 	int idx;
 
 	BUILD_BUG_ON(CONFIG_NR_CPUS >= (1U << _Q_TAIL_CPU_BITS));
+
+	/* 慢路径入口行——死亡签名 = 楔死瞬间多核涌入同一锁的连发行；ra0/ra1
+	 * 就地 %pS 符号化。已知反馈面：打印自身争 logbuf 锁会产生
+	 * ra1=vprintk_emit 的自噪声行，判读时 grep -v vprintk 过滤。 */
+	if (static_branch_unlikely(&frzq_key))
+		pr_info("frzq: cpu=%u lock=0x%px val=0x%x ra0=%pS ra1=%pS\n",
+			raw_smp_processor_id(), lock, val, (void *)_RET_IP_,
+			__builtin_return_address(1));
 
 	if (pv_enabled())
 		goto pv_queue;
