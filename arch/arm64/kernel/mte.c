@@ -34,6 +34,7 @@ static DEFINE_PER_CPU_READ_MOSTLY(u64, mte_tcf_preferred);
 DEFINE_STATIC_KEY_FALSE(mte_async_or_asymm_mode);
 EXPORT_SYMBOL_GPL(mte_async_or_asymm_mode);
 #endif
+EXPORT_SYMBOL_GPL(mte_zero_clear_page_tags);
 
 void mte_sync_tags(pte_t pte, unsigned int nr_pages)
 {

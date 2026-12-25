@@ -5645,6 +5645,11 @@ static int ufshcd_sdev_configure(struct scsi_device *sdev,
 
 	ufshcd_crypto_register(hba, q);
 
+	/*
+	 * ufshcd_xiaomi_config_sdev() is invoked from ufs_mtk_config_scsi_dev()
+	 * inside ufs-mediatek-mod.ko so vmlinux stays decoupled from vendor modules.
+	 */
+
 	return 0;
 }
 

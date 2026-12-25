@@ -17,6 +17,7 @@
  */
 
 #include <linux/cpuset.h>
+#include <linux/export.h>
 #include <linux/sched/clock.h>
 #include <uapi/linux/sched/types.h>
 #include "sched.h"
@@ -3500,6 +3501,7 @@ DEFINE_SCHED_CLASS(dl) = {
 	.task_is_throttled	= task_is_throttled_dl,
 #endif
 };
+EXPORT_SYMBOL_GPL(dl_sched_class);
 
 /*
  * Used for dl_bw check and update, used under sched_rt_handler()::mutex and

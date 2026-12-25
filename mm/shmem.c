@@ -289,6 +289,7 @@ bool shmem_file(struct file *file)
 {
 	return file && file_inode(file)->i_fop == &shmem_file_operations;
 }
+EXPORT_SYMBOL_GPL(shmem_file);
 
 bool shmem_mapping(const struct address_space *mapping)
 {

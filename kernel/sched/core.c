@@ -1599,6 +1599,7 @@ void set_load_weight(struct task_struct *p, bool update_load)
 	else
 		p->se.load = lw;
 }
+EXPORT_SYMBOL_GPL(set_load_weight);
 
 #ifdef CONFIG_UCLAMP_TASK
 /*

@@ -305,6 +305,7 @@ struct kernfs_node *kernfs_get_parent(struct kernfs_node *kn)
 
 	return parent;
 }
+EXPORT_SYMBOL_GPL(kernfs_get_parent);
 
 /**
  *	kernfs_name_hash - calculate hash of @ns + @name

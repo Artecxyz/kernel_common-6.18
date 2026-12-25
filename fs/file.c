@@ -1340,11 +1340,13 @@ struct fd fdget_pos(unsigned int fd)
 	}
 	return f;
 }
+EXPORT_SYMBOL_GPL(fdget_pos);
 
 void __f_unlock_pos(struct file *f)
 {
 	mutex_unlock(&f->f_pos_lock);
 }
+EXPORT_SYMBOL_GPL(__f_unlock_pos);
 
 /*
  * We only lock f_pos if we have threads or if the file might be
