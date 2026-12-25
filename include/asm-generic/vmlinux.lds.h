@@ -840,6 +840,20 @@
 #define MODINFO								\
 		.modinfo (INFO) : { KEEP(*(.modinfo)) }
 
+/* RODIN: loaded bounds-marked copy of the built-in modinfo blob, harvested
+ * from vmlinux.o by scripts/Makefile.vmlinux (CONFIG_RODIN_BUILTIN_SKIP).
+ * Fully rodin-owned (macro/section/symbols) on purpose: upstream MODINFO
+ * stays verbatim above and may be moved/stripped freely.  Consumer =
+ * kernel/module/main.c rodin_bindex. */
+#define RODIN_SKIP_REG							\
+	. = ALIGN(8);							\
+	.rodin_skip_reg : {					\
+		__start_rodin_skip_reg = .;			\
+		KEEP(*(.rodin_skip_reg))			\
+		__stop_rodin_skip_reg = .;			\
+	}							\
+	. = ALIGN(8);
+
 #ifdef CONFIG_GENERIC_BUG
 #define BUG_TABLE							\
 	. = ALIGN(8);							\
@@ -947,6 +961,17 @@
 
 #define CON_INITCALL							\
 	BOUNDED_SECTION_POST_LABEL(.con_initcall.init, __con_initcall, _start, _end)
+
+/* rodin 2026-10-02：VSEQ 条目段（原 .ko 单元 module_init 族的重放清单） */
+#ifdef CONFIG_DEVICE_MODULES_ALLOW_BUILTIN
+#define VSEQ_ENTRIES						\
+	. = ALIGN(8);						\
+	__vseq_entries_start = .;				\
+	KEEP(*(.vseq.entries))					\
+	__vseq_entries_end = .;
+#else
+#define VSEQ_ENTRIES
+#endif
 
 #define NAMED_SECTION(name) \
 	. = ALIGN(8); \
@@ -1152,6 +1177,7 @@
 		INIT_SETUP(initsetup_align)				\
 		INIT_CALLS						\
 		CON_INITCALL						\
+		VSEQ_ENTRIES						\
 		INIT_RAM_FS						\
 	}
 

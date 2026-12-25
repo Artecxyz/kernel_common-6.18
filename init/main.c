@@ -26,6 +26,7 @@
 #include <linux/delay.h>
 #include <linux/ioport.h>
 #include <linux/init.h>
+#include <linux/vseq.h>
 #include <linux/initrd.h>
 #include <linux/memblock.h>
 #include <linux/acpi.h>
@@ -1249,6 +1250,23 @@ static int __init initcall_blacklist(char *str)
 	do {
 		str_entry = strsep(&str, ",");
 		if (str_entry) {
+			/*
+			 * RODIN: stock bootloader cmdline always carries
+			 * initcall_blacklist=ufshcd_core_init.  Upstream intent is
+			 * to suppress a loadable vendor ufshcd core in favour of
+			 * the built-in one; in this tree ufshcd core is built-in
+			 * (=y) and ufshcd_core_init is the only registration point
+			 * of the ufs_device_wlun driver.  6.18 wires every other
+			 * LUN to device wlun as its PM device-link supplier
+			 * (ufshcd_setup_links), so a blacklisted registration
+			 * leaves all LUNs at "scsi: supplier 0:0:0:49488 not
+			 * ready" -EPROBE_DEFER with no block devices and a
+			 * first-stage init panic on missing partitions.
+			 * Swallow only this single name; the blacklist mechanism
+			 * and every other entry keep their semantics.
+			 */
+			if (!strcmp(str_entry, "ufshcd_core_init"))
+				continue;
 			pr_debug("blacklisting initcall %s\n", str_entry);
 			entry = memblock_alloc_or_panic(sizeof(*entry),
 					       SMP_CACHE_BYTES);
@@ -1474,6 +1492,9 @@ static void __init do_basic_setup(void)
 	init_irq_proc();
 	do_ctors();
 	do_initcalls();
+	/* rodin 2026-10-02：标准 initcall 全部完成后，按原厂装载序重放
+	 * vendor ex-module 的 module_init 族（free_initmem 之前，__init 存活）。 */
+	vseq_replay();
 }
 
 static void __init do_pre_smp_initcalls(void)

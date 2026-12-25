@@ -215,6 +215,16 @@ SECTIONS
 	/* everything from this point to __init_begin will be marked RO NX */
 	RO_DATA(PAGE_SIZE)
 
+	/*
+	 * RODIN: the built-in skip registry (CONFIG_RODIN_BUILTIN_SKIP) is a
+	 * rodin-owned loaded section, harvested from vmlinux.o by
+	 * scripts/Makefile.vmlinux - it must sit inside [RO_DATA,
+	 * __init_begin) so that _end covers it (kernel image memblock
+	 * reservation) and it is mapped read-only.  Upstream's MODINFO stays
+	 * wherever upstream places it; we no longer depend on it.
+	 */
+	RODIN_SKIP_REG
+
 	HYPERVISOR_RODATA_SECTIONS
 
 	.got : { *(.got) }
@@ -295,6 +305,7 @@ SECTIONS
 		INIT_SETUP(16)
 		INIT_CALLS
 		CON_INITCALL
+		VSEQ_ENTRIES
 		INIT_RAM_FS
 		*(.init.altinstructions .init.bss)	/* from the EFI stub */
 	}
