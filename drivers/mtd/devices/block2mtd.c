@@ -310,10 +310,12 @@ static struct block2mtd_dev *add_device(char *devname, int erase_size,
 	bdev_file = bdev_file_open_by_path(devname, mode, dev, NULL);
 
 	/*
-	 * On a recovery boot the backing device may show up later than us,
-	 * so keep polling before falling back to the early lookup below.
+	 * On a recovery boot the backing device may show up later than us.
+	 * During early boot (before /init loads modular UFS and WDT drivers),
+	 * never sleep synchronously here; defer to the async retry thread
+	 * below so /init starts immediately and avoids an AP_WDT reset.
 	 */
-	if (retry) {
+	if (retry && system_state >= SYSTEM_RUNNING) {
 		pr_err("block2mtd: %s not ready, boot mode is recovery\n",
 		       devname);
 		for (i = 0; IS_ERR(bdev_file) && i <= timeout; i++) {
@@ -325,13 +327,14 @@ static struct block2mtd_dev *add_device(char *devname, int erase_size,
 		}
 	}
 
-	if (IS_ERR(bdev_file) && !retry && !async &&
+	if (IS_ERR(bdev_file) && !async &&
 	    system_state < SYSTEM_RUNNING) {
 		/*
 		 * Boot path: the early lookup loop only sleeps (msleep x
 		 * timeout) while waiting for the backing device, and every
 		 * second there delays /init.  Hand the waiting to the
-		 * retry thread instead of blocking do_basic_setup.
+		 * retry thread in both normal and recovery boots instead of
+		 * blocking do_basic_setup.
 		 */
 		pr_err("block2mtd: %s not ready at boot, deferring to retry thread\n",
 		       devname);
@@ -402,7 +405,7 @@ err_free_block2mtd:
 	 * Only the first probe can schedule the late retry: the thread runs
 	 * once and owns the remembered device name afterwards.
 	 */
-	if (block2mtd_first_init && block2mtd_device_name && !retry && !async) {
+	if (block2mtd_first_init && block2mtd_device_name && !async) {
 		block2mtd_first_init = false;
 		block2mtd_last_init = kzalloc(sizeof(*block2mtd_last_init),
 					      GFP_KERNEL);
