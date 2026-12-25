@@ -66,6 +66,8 @@ static inline void vseq_replay(void) {}
 #define __VSEQ_LVL_LATE		12
 #define __VSEQ_LVL_LATE_SYNC		13
 
+#if defined(CONFIG_DEVICE_MODULES_ALLOW_BUILTIN) && !defined(MODULE)
+
 #define __vseq_entry(__fn, __mod, __lvl) \
 	static const struct vseq_ent __vseq_ent_##__fn __used \
 	__section(".vseq.entries") = { .fn = (__fn), .mod = (__mod), .lvl = (__lvl) };
@@ -90,6 +92,48 @@ static inline void vseq_replay(void) {}
 #define vseq_rootfs_initcall_sync(fn)	__vseq_entry(fn, KBUILD_MODNAME, __VSEQ_LVL_ROOTFS)
 #define vseq_device_initcall_sync(fn)	__vseq_entry(fn, KBUILD_MODNAME, __VSEQ_LVL_DEVICE_SYNC)
 #define vseq_late_initcall_sync(fn)	__vseq_entry(fn, KBUILD_MODNAME, __VSEQ_LVL_LATE_SYNC)
+
+#elif defined(MODULE)
+
+#include <linux/module.h>
+
+#define vseq_module_init(fn)		module_init(fn)
+#define vseq_core_initcall(fn)		module_init(fn)
+#define vseq_early_initcall(fn)		module_init(fn)
+#define vseq_postcore_initcall(fn)	module_init(fn)
+#define vseq_arch_initcall(fn)		module_init(fn)
+#define vseq_subsys_initcall(fn)	module_init(fn)
+#define vseq_fs_initcall(fn)		module_init(fn)
+#define vseq_rootfs_initcall(fn)	module_init(fn)
+#define vseq_device_initcall(fn)	module_init(fn)
+#define vseq_late_initcall(fn)		module_init(fn)
+#define vseq_subsys_initcall_sync(fn)	module_init(fn)
+#define vseq_arch_initcall_sync(fn)	module_init(fn)
+#define vseq_fs_initcall_sync(fn)	module_init(fn)
+#define vseq_rootfs_initcall_sync(fn)	module_init(fn)
+#define vseq_device_initcall_sync(fn)	module_init(fn)
+#define vseq_late_initcall_sync(fn)	module_init(fn)
+
+#else /* !CONFIG_DEVICE_MODULES_ALLOW_BUILTIN && !MODULE */
+
+#define vseq_module_init(fn)		module_init(fn)
+#define vseq_core_initcall(fn)		core_initcall(fn)
+#define vseq_early_initcall(fn)		early_initcall(fn)
+#define vseq_postcore_initcall(fn)	postcore_initcall(fn)
+#define vseq_arch_initcall(fn)		arch_initcall(fn)
+#define vseq_subsys_initcall(fn)	subsys_initcall(fn)
+#define vseq_fs_initcall(fn)		fs_initcall(fn)
+#define vseq_rootfs_initcall(fn)	rootfs_initcall(fn)
+#define vseq_device_initcall(fn)	device_initcall(fn)
+#define vseq_late_initcall(fn)		late_initcall(fn)
+#define vseq_subsys_initcall_sync(fn)	subsys_initcall_sync(fn)
+#define vseq_arch_initcall_sync(fn)	arch_initcall_sync(fn)
+#define vseq_fs_initcall_sync(fn)	fs_initcall_sync(fn)
+#define vseq_rootfs_initcall_sync(fn)	rootfs_initcall_sync(fn)
+#define vseq_device_initcall_sync(fn)	device_initcall_sync(fn)
+#define vseq_late_initcall_sync(fn)	late_initcall_sync(fn)
+
+#endif
 
 /*
  * 驱动注册宏族：与 include/linux 同名宏逐一等价，仅 module_init →

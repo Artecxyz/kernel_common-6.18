@@ -6,7 +6,9 @@
 #   include $(srctree)/$(KCONFIG_EXT_PREFIX)Makefile.ext
 # so ../ relative to drivers/ = kernel tree root.
 
-ifeq ($(CONFIG_DEVICE_MODULES_ALLOW_BUILTIN),y)
+# Descend into vendor device/kernel module trees for both built-in (=y)
+# and modular (=m) configurations.
+ifneq ($(wildcard $(DEVICE_MODULES_PATH)/Makefile),)
 
 # vendor code carries pre-6.12 style (non-static fns w/o prototypes);
 # keep only the two noisy warning classes from blocking the build.
@@ -68,12 +70,10 @@ obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/misc/mediatek/mdp/
 obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/misc/mediatek/scp/
 # ---- IOMMU family backport——整体上移至 clk/mediatek 之后
 # （vcp 固件 boot 依赖 iommu+dma-buf/heaps 先注册；见顶部注释与 Makefile 序）----
-# kmod repo: wlan_page_pool (Kbuild patched to honor ALLOW_BUILTIN)
+# kmod repo: wlan_page_pool (Kbuild patched to honor ALLOW_BUILTIN or modular build)
 # one more ../ than the devmod lines: KMOD_REL_DIR already carries the
 # first hop, and obj paths resolve relative to drivers/ (sub-make cwd).
 obj-y += ../$(KMOD_REL_DIR)/connectivity/wlan/adaptor/wlan_page_pool/
-
-endif
 # ---- 底座残余 ----
 obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/mfd/
 obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/iio/adc/
@@ -406,3 +406,5 @@ obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/misc/xiaomi/lb/
 # redudancy depends=miwill（blob modules.dep 同款）。vseq 序随之重排：
 # miwill=1269、redudancy=1270，minet/lb 顺移 1271/1272，复刻 stock 240<241<242<254。
 obj-y += ../$(DEVICE_MODULES_REL_DIR)/drivers/misc/xiaomi/miwill/
+
+endif

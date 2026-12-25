@@ -3535,22 +3535,22 @@ static noinline bool rodin_in_builtin_index(const char *name, size_t len)
  * MODULE-only branch: timer-mediatek, log_store, mtk_printk_ctrl).
  */
 static const char *const rodin_builtin_extra[] = {
-#if IS_ENABLED(CONFIG_TIPC_DIAG)
+#if IS_BUILTIN(CONFIG_TIPC_DIAG)
 	"diag",
 #endif
-#if IS_ENABLED(CONFIG_MTK_USB_BOOST)
+#if IS_BUILTIN(CONFIG_MTK_USB_BOOST)
 	"usb_boost",
 #endif
-#if IS_ENABLED(CONFIG_DEVICE_MODULES_PINCTRL_MTK_V2)
+#if IS_BUILTIN(CONFIG_DEVICE_MODULES_PINCTRL_MTK_V2)
 	"pinctrl-mtk-v2",
 #endif
-#if IS_ENABLED(CONFIG_DEVICE_MODULES_MTK_TIMER)
+#if IS_BUILTIN(CONFIG_DEVICE_MODULES_MTK_TIMER)
 	"timer-mediatek",
 #endif
-#if IS_ENABLED(CONFIG_MTK_DRAM_LOG_STORE)
+#if IS_BUILTIN(CONFIG_MTK_DRAM_LOG_STORE)
 	"log_store",
 #endif
-#if IS_ENABLED(CONFIG_MTK_PRINTK)
+#if IS_BUILTIN(CONFIG_MTK_PRINTK)
 	"mtk_printk_ctrl",
 #endif
 	NULL,

@@ -109,9 +109,9 @@ endif
 # 少一层 make 少占一个 jobserver 令牌（make -j8 编译段并发 6→7；裸 make 串行外层 7→8）。
 rodin-default:
 	+@if echo "$${MAKEFLAGS}" | grep -q jobserver; then \
-		$(MAKE) --no-print-directory Image.lz4; \
+		$(MAKE) --no-print-directory Image.lz4 modules; \
 	else \
-		$(MAKE) --no-print-directory -j$(RODIN_JOBS) Image.lz4; \
+		$(MAKE) --no-print-directory -j$(RODIN_JOBS) Image.lz4 modules; \
 	fi
 
 .DEFAULT_GOAL := rodin-default

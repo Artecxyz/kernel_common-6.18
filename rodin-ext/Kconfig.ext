@@ -5,7 +5,7 @@
 
 config DEVICE_MODULES_ALLOW_BUILTIN
 	bool "allow builtin drivers into kernel image"
-	default y
+	default n
 	help
 	  All modules are default built as kernel modules.
 	  Set DEVICE_MODULES_ALLOW_BUILTIN=y to build modules
@@ -156,7 +156,7 @@ config SND_SOC_MTK_SMART_PHONE
 # ---- ffa_v11 (vendor FFA v1.1 fork; kernel CONFIG_ARM_FFA_TRANSPORT
 # must stay =n: kernel arm_ffa and this fork both define ffa_bus_type etc.) ----
 config DEVICE_MODULES_ARM_FFA_TRANSPORT
-	bool "vendor ffa_v11 (FF-A v1.1 fork) builtin gate (rodin inline)"
+	tristate "vendor ffa_v11 (FF-A v1.1 fork) module gate (rodin inline)"
 	help
 	  Rodin-only gate for drivers/misc/mediatek/trusted_mem/ffa_v11 and the
 	  tmem_ffa build family. Kept separate from the kernel's
@@ -164,7 +164,7 @@ config DEVICE_MODULES_ARM_FFA_TRANSPORT
 	  ffa_bus_type/ffa_driver_register; enabling both breaks vmlinux link.
 
 config DEVICE_MODULES_TMEM_FFA
-	bool "vendor tmem_ffa (trusted_mem FFA variant) builtin (rodin inline)"
+	tristate "vendor tmem_ffa (trusted_mem FFA variant) module (rodin inline)"
 	depends on DEVICE_MODULES_ARM_FFA_TRANSPORT
 	help
 	  Builds the trusted_mem FFA-variant driver into the image. The device
@@ -286,7 +286,7 @@ config MTK_MET
 	  （blob strings 证据：../vendor/mediatek/kernel_modules/met_drv_v3/common/...）。
 
 config VIDEO_MEDIATEK_VCODEC_ENC_V2
-	bool "Video Vcodec ENC V2 (rodin 拆分: vendor 把 dec/enc v2 写在同一个 ifeq 块)"
+	tristate "Video Vcodec ENC V2 (rodin split gate)"
 	help
 	  vendor mtk-vcodec/Makefile 的 V2 块同时编 mtk-vcodec-dec-v2.o 与
 	  mtk-vcodec-enc-v2.o。enc-v2 的符号闭包压在 perf/sched 簇（含闭源
@@ -586,7 +586,7 @@ config MTK_IRTX_PWM_SUPPORT
 #    （设备 blob 的 __ksymtab 有 186 项，正是此形态）；定义成 n 会与设备反向。
 
 config MALI_MIDGARD
-	bool "Mali Midgard kbase (rodin inline; LD2.0 对象名 mali_kbase_mt6899_r49)"
+	tristate "Mali Midgard kbase (rodin inline; LD2.0 module mali_kbase_mt6899_r49)"
 	default n
 
 config MALI_CSF_SUPPORT
@@ -622,11 +622,11 @@ config MALI_BASE_MODULES
 	default n
 
 config MALI_MEMORY_GROUP_MANAGER
-	bool "Mali memory group manager (rodin inline; 对象名 mali_mgm_mt6899_r49)"
+	tristate "Mali memory group manager (rodin inline; module mali_mgm_mt6899_r49)"
 	default n
 
 config MALI_PROTECTED_MEMORY_ALLOCATOR
-	bool "Mali protected memory allocator (rodin inline; 对象名 mali_prot_alloc_mt6899_r49)"
+	tristate "Mali protected memory allocator (rodin inline; module mali_prot_alloc_mt6899_r49)"
 	default n
 # ---- stage4 batch4-9: perf/sched 栈（18 件纯源 =y 内建）----
 # source 五棵 vendor Kconfig（经 rodin-ext/drivers/... 的符号链接镜像可达）：
