@@ -30,7 +30,7 @@ This kernel compiles the MT6899 and Xiaomi vendor driver stack as **loadable `.k
 | Redmi Turbo 4 | `rodin` | AOSP / HyperOS (Android 16 / 17) | Beta |
 | POCO X7 Pro | `rodin` | AOSP / HyperOS (Android 16 / 17) | Beta |
 
-> **Note:** Both Redmi Turbo 4 and POCO X7 Pro share the same `rodin` kernel source. This 6.18 line is actively tested — bug reports with `dmesg` / `logcat` / pstore logs are welcome in [Issues](https://github.com/Artecxyz/kernel_common-6.18/issues).
+> **Note:** Both Redmi Turbo 4 and POCO X7 Pro share the same `rodin` kernel source. This 6.18 line is actively tested — bug reports with `dmesg` / `logcat` / pstore logs are welcome in [Issues](https://github.com/Artecxyz/kernel_common/issues).
 
 ---
 
@@ -76,18 +76,20 @@ Because Linux 6.18 internal ABIs differ significantly from stock 6.6, running 6.
 
 ## Related Repositories & Tree Layout
 
-**This repository cannot be built standalone** — a full build combines **3 repositories**, with both vendor module repositories cloned inside the kernel root:
+**This repository cannot be built standalone** — a full build combines **3 repositories**, with both vendor module repositories cloned inside the kernel root (plus an optional prebuilt repository for AOSP ROM builds):
 
 | Repository | Branch | Mount Path | Role |
 |---|---|---|---|
-| **[`kernel_common-6.18`](https://github.com/Artecxyz/kernel_common-6.18/tree/main)** (this repo) | `main` | tree root | AOSP `android17-6.18-lts` baseline + rodin patches + Baseband-Guard + module load gate + `rodin-ext/` wiring + `GNUmakefile` |
-| **[`MTK_kernel_device_modules`](https://github.com/Artecxyz/MTK_kernel_device_modules/tree/bsp-rodin-c-oss)** | `bsp-rodin-c-oss` | `MTK_kernel_device_modules/` | MT6899 device modules forward-ported to 6.18 (SoC, display/DRM, touch, charging, audio, power, Xiaomi drivers) |
-| **[`MTK_kernel_modules`](https://github.com/Artecxyz/MTK_kernel_modules/tree/bsp-rodin-c-oss)** | `bsp-rodin-c-oss` | `MTK_kernel_modules/` | MediaTek technology modules forward-ported to 6.18 (Mali-G720 GPU, connectivity, WLAN, BT, mtkcam, MET, sched_cus) |
+| **[`kernel_common`](https://github.com/Artecxyz/kernel_common/tree/main)** (this repo) | `main` | tree root | AOSP `android17-6.18-lts` baseline + rodin patches + Baseband-Guard + module load gate + `rodin-ext/` wiring + `GNUmakefile` |
+| **[`android_kernel_device_modules`](https://github.com/Artecxyz/android_kernel_device_modules/tree/bsp-rodin-c-oss)** | `bsp-rodin-c-oss` | `MTK_kernel_device_modules/` | MT6899 device modules forward-ported to 6.18 (SoC, display/DRM, touch, charging, audio, power, Xiaomi drivers) |
+| **[`android_vendor_mediatek_kernel_modules`](https://github.com/Artecxyz/android_vendor_mediatek_kernel_modules/tree/bsp-rodin-c-oss)** | `bsp-rodin-c-oss` | `MTK_kernel_modules/` | MediaTek technology modules forward-ported to 6.18 (Mali-G720 GPU, connectivity, WLAN, BT, mtkcam, MET, sched_cus) |
+| **[`android_device_xiaomi_rodin-kernel`](https://github.com/Artecxyz/android_device_xiaomi_rodin-kernel/tree/main)** | `main` | `device/xiaomi/rodin-kernel/` (ROM tree) | Prebuilt Linux 6.18 kernel (`Image.lz4`, `dtb`, `dtbo.img`, UAPI headers, stripped `.ko` modules & `modules.load.*`) for AOSP ROM builds |
 
 ### Key Tree Paths
 
 | Path | Description |
 |---|---|
+| [`build.sh`](build.sh) | Self-contained local build helper that fetches pinned Clang/Rust/bindgen toolchains, clones both vendor repos, compiles `Image.lz4` + `.ko` modules, and runs `depmod` checks |
 | [`GNUmakefile`](GNUmakefile) | Build entry point pinning the vendor wiring variables, `MTK_PLATFORM=mt6899`, toolchain paths, and `ARCH=arm64` / `LLVM` |
 | [`rodin-ext/`](rodin-ext) | Wiring layer (`Kconfig.ext`, `Makefile.ext`, and 149 relative symlinks) integrating both vendor trees into kernel Kbuild |
 | [`tools/pahole/`](tools/pahole) | Bundled `pahole` v1.32 wrapper used for BTF generation (independent of host `PATH`) |
@@ -97,7 +99,19 @@ Because Linux 6.18 internal ABIs differ significantly from stock 6.6, running 6.
 
 ## Building Locally
 
-### 1. Dependencies & Toolchain
+### Quick Build (`build.sh`)
+
+```bash
+git clone -b main https://github.com/Artecxyz/kernel_common.git kernel_common
+cd kernel_common
+./build.sh
+```
+
+`./build.sh` checks host dependencies, fetches pinned Android Clang (`clang-r614150`), Rust (`1.98.1`), and `bindgen-cli` (`0.73.2`) into `../prebuilts/`, clones `android_kernel_device_modules` and `android_vendor_mediatek_kernel_modules`, compiles `Image.lz4` + stripped `.ko` modules, and verifies `depmod` output under `../rodin-618-dist/`. You can also run individual steps: `./build.sh tools`, `./build.sh sources`, `./build.sh kernel`, `./build.sh modules`, or `./build.sh clean`.
+
+### Manual Build
+
+#### 1. Dependencies & Toolchain
 
 - **Host packages (Ubuntu / Debian)**:
   ```bash
@@ -109,14 +123,14 @@ Because Linux 6.18 internal ABIs differ significantly from stock 6.6, running 6.
   - Android Rust `1.98.1` → `../prebuilts/rust-toolchain/linux-x86/1.98.1`
   - `bindgen-cli 0.73.2` (install using the prebuilt `cargo` with `LIBCLANG_PATH` set to the absolute path of `clang-r614150/lib`, then symlink `~/.cargo/bin/bindgen` into `../prebuilts/rust-toolchain/linux-x86/1.98.1/bin/bindgen`)
 
-### 2. Clone All 3 Repos & Build
+#### 2. Clone All 3 Repos & Build
 
 ```bash
 # 1) Clone the kernel tree and both vendor module repositories
-git clone -b main https://github.com/Artecxyz/kernel_common-6.18.git kernel_common-6.18
-cd kernel_common-6.18
-git clone -b bsp-rodin-c-oss https://github.com/Artecxyz/MTK_kernel_device_modules.git MTK_kernel_device_modules
-git clone -b bsp-rodin-c-oss https://github.com/Artecxyz/MTK_kernel_modules.git MTK_kernel_modules
+git clone -b main https://github.com/Artecxyz/kernel_common.git kernel_common
+cd kernel_common
+git clone -b bsp-rodin-c-oss https://github.com/Artecxyz/android_kernel_device_modules.git MTK_kernel_device_modules
+git clone -b bsp-rodin-c-oss https://github.com/Artecxyz/android_vendor_mediatek_kernel_modules.git MTK_kernel_modules
 
 # 2) Verify Rust / bindgen toolchain availability
 make rustavailable
@@ -131,7 +145,7 @@ KREL="$(cat include/config/kernel.release)"
 depmod -a -b "$PWD/mod_stage" -F System.map "$KREL"
 ```
 
-### 3. Key Build Constraints
+#### 3. Key Build Constraints
 
 - **Do NOT run `make -f Makefile ...`**: it bypasses `GNUmakefile`'s pinned vendor wiring variables, silently dropping vendor Kconfig symbols and producing an incomplete build.
 - **In-tree builds & `gki_defconfig` only**: out-of-tree `O=` builds are unsupported; always configure via `gki_defconfig`.
